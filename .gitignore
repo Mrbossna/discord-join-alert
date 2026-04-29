@@ -1,0 +1,36 @@
+package-lock.json
+# Nuxt Dev & Build
+.nuxt
+.output
+dist
+.vercel/*
+
+# Dependencies
+node_modules
+~
+bun.lock
+bun.lock
+
+# Environment Variables
+.env
+.env.*
+!.env.example
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+bun-debug.log*
+
+# OS & Editor
+.DS_Store
+.vscode
+.idea
+
+# Database
+*.db
+*.db-journal
+
+# Docs
+doc-frontend/
