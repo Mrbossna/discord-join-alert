@@ -1,0 +1,13 @@
+{
+  "name": "discord-voice-log",
+  "version": "1.0.0",
+  "description": "Discord bot to log voice chat join/leave events via webhook",
+  "main": "index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "discord.js": "^14.16.3"
+  }
+}
