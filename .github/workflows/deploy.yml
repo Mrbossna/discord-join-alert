@@ -1,4 +1,4 @@
-name: Deploy Discord Bot
+name: Deploy Discord Bot to VPS
 
 on:
   push:
@@ -6,34 +6,60 @@ on:
       - main
 
 jobs:
-  deploy:
+  build-and-deploy:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout code
+      - name: 0. Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build Docker image
-        run: docker build -t my-discord-bot .
-
-      - name: Stop & remove old container (if exists)
+      - name: 1. Create .env
         run: |
-          docker stop discord-bot || true
-          docker rm discord-bot || true
+          echo "DISCORD_TOKEN=${{ secrets.DISCORD_TOKEN }}" >> .env
+          echo "WEBHOOK=${{ secrets.WEBHOOK }}" >> .env
 
-      - name: Run new container
+      - name: 2. Build Docker image
         run: |
-          docker run -d \
-            --name discord-bot \
-            --restart unless-stopped \
-            -e DISCORD_TOKEN=${{ secrets.DISCORD_TOKEN }} \
-            -e WEBHOOK=${{ secrets.WEBHOOK }} \
-            my-discord-bot
+          docker build -t ${{ secrets.DOCKER_IMAGE_NAME }}:latest .
 
-      - name: Notify deploy success via Webhook
+      - name: 3. Save Docker image to tar
+        run: |
+          docker save ${{ secrets.DOCKER_IMAGE_NAME }}:latest | gzip > image.tar.gz
+
+      - name: 4. Copy image + .env to VPS via SCP
+        run: |
+          sshpass -p '${{ secrets.SSH_HOST_PASSWORD }}' scp \
+            -o StrictHostKeyChecking=no \
+            image.tar.gz .env \
+            ${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST_IP }}:/tmp/
+
+      - name: 5. Deploy on VPS
+        run: |
+          sshpass -p '${{ secrets.SSH_HOST_PASSWORD }}' ssh \
+            -o StrictHostKeyChecking=no \
+            -o ServerAliveInterval=60 \
+            -o ServerAliveCountMax=3 \
+            ${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST_IP }} '
+              echo "==> Loading image..."
+              docker load < /tmp/image.tar.gz
+
+              echo "==> Stopping old container..."
+              docker stop ${{ secrets.DOCKER_CONTAINER_NAME }} || true
+              docker rm -f ${{ secrets.DOCKER_CONTAINER_NAME }} || true
+
+              echo "==> Starting new container..."
+              docker run -d \
+                --name ${{ secrets.DOCKER_CONTAINER_NAME }} \
+                --env-file /tmp/.env \
+                --restart unless-stopped \
+                ${{ secrets.DOCKER_IMAGE_NAME }}:latest
+
+              echo "==> Cleaning up..."
+              rm -f /tmp/image.tar.gz /tmp/.env
+              docker image prune -a -f
+            '
+
+      - name: 6. Notify deploy success via Webhook
         if: success()
         run: |
           curl -s -o /dev/null -X POST "${{ secrets.WEBHOOK }}" \
@@ -42,7 +68,7 @@ jobs:
               "content": "✅ **Bot deployed successfully!**\nBranch: `'"${{ github.ref_name }}"'`\nCommit: `'"${{ github.sha }}"'`\nBy: `'"${{ github.actor }}"'`"
             }'
 
-      - name: Notify deploy failure via Webhook
+      - name: 6. Notify deploy failure via Webhook
         if: failure()
         run: |
           curl -s -o /dev/null -X POST "${{ secrets.WEBHOOK }}" \
